@@ -6,13 +6,13 @@ import * as amqp from 'amqplib/callback_api';
 export class PushSyncConsumer extends Consumer<Task> {
     protected queue = 'q.sync.push';
     protected exchange = 'domain.events';
-    protected routingKey = 'task.#'; // Listen to all task events
+    protected routingKey = 'task.#';
     protected exchangeType: 'topic' | 'direct' | 'fanout' = 'topic';
 
-    async onMessage(data: Task, msg: amqp.Message): Promise<void> {
-        console.log(`[PushSync] Processing task event for Task ID: ${data.id}`);
+    async onMessage(message: any, msg: amqp.Message): Promise<void> {
+        const data = message.data || message;
+        console.log(`[PushSync] Received task event for Task ID: ${data.id}. Content: "${data.content}"`);
 
-        // 1. Get User Integration
         const integration = await prisma.integration.findFirst({
             where: { userId: data.userId, status: 'ACTIVE' }
         });
@@ -24,13 +24,9 @@ export class PushSyncConsumer extends Consumer<Task> {
 
         const client = new TodoistClient(integration.accessToken);
 
-        // 2. Determine Action based on routing key (e.g. task.created vs task.updated)
-        // Simplification: We look at the task state.
-
         try {
             if (!data.externalId) {
-                // CREATE Logic
-                const tempId = data.id; // Use local uuid as temp_id
+                const tempId = data.id;
                 const command: SyncCommand = {
                     type: 'item_add',
                     temp_id: tempId,
@@ -38,7 +34,6 @@ export class PushSyncConsumer extends Consumer<Task> {
                     args: {
                         content: data.content,
                         description: data.description || '',
-                        // project_id: ... map local project to todoist project ...
                     }
                 };
 
@@ -49,7 +44,7 @@ export class PushSyncConsumer extends Consumer<Task> {
                     await prisma.task.update({
                         where: { id: data.id },
                         data: {
-                            externalId: newItem, // Use the real ID from Todoist
+                            externalId: newItem,
                             lastSyncedAt: new Date(),
                             externalUpdatedAt: new Date()
                         }
@@ -57,7 +52,6 @@ export class PushSyncConsumer extends Consumer<Task> {
                     console.log(`[PushSync] Task created in Todoist. Mapped ${data.id} -> ${newItem}`);
                 }
             } else {
-                // UPDATE Logic
                 const command: SyncCommand = {
                     type: 'item_update',
                     uuid: crypto.randomUUID(),
@@ -76,10 +70,8 @@ export class PushSyncConsumer extends Consumer<Task> {
                 });
                 console.log(`[PushSync] Task updated in Todoist.`);
             }
-
         } catch (error) {
             console.error(`[PushSync] Error syncing to Todoist:`, error);
-            // TODO: exponential backoff / retry queue
         }
     }
 }

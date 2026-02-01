@@ -1,9 +1,13 @@
-version: '3.8'
+version: "3.8"
 
 services:
+  # ==========================================
+  # Core Infrastructure
+  # ==========================================
   postgres:
     image: postgres:16-alpine
     container_name: task_manager_db
+    restart: always
     environment:
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: password
@@ -16,6 +20,7 @@ services:
   rabbitmq:
     image: rabbitmq:3-management-alpine
     container_name: task_manager_mq
+    restart: always
     environment:
       RABBITMQ_DEFAULT_USER: guest
       RABBITMQ_DEFAULT_PASS: guest

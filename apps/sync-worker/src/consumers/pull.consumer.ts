@@ -38,14 +38,21 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
             console.log(`[PullSync] Fetching changes since token: ${syncToken}`);
             const syncRes = await client.sync(syncToken, ['items', 'projects']);
 
-            // 3. Process Items
+            // 3. Process Projects (Sync projects first ideally to satisfy FKs if strict, though here unrelated)
+            if (syncRes.projects) {
+                for (const project of syncRes.projects) {
+                    await this.processProject(integration.userId, project);
+                }
+            }
+
+            // 4. Process Items
             if (syncRes.items) {
                 for (const item of syncRes.items) {
                     await this.processItem(integration.userId, item);
                 }
             }
 
-            // 4. Update Sync Token
+            // 5. Update Sync Token
             await prisma.integration.update({
                 where: { id: integration.id },
                 data: {
@@ -60,6 +67,42 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
         }
     }
 
+    private async processProject(userId: string, project: any) {
+        // Handle Delete or Archive as "Deleted" locally
+        const isDeleted = project.is_deleted || project.is_archived;
+
+        if (isDeleted) {
+            await prisma.project.updateMany({
+                where: { externalId: project.id, userId },
+                data: { isDeleted: true }
+            });
+            return;
+        }
+
+        const existing = await prisma.project.findFirst({
+            where: { externalId: project.id, userId }
+        });
+
+        if (existing) {
+            await prisma.project.update({
+                where: { id: existing.id },
+                data: {
+                    name: project.name,
+                    isDeleted: false // Ensure it's active if unarchived
+                }
+            });
+        } else {
+            await prisma.project.create({
+                data: {
+                    userId,
+                    name: project.name,
+                    externalId: project.id,
+                    isDeleted: false
+                }
+            });
+        }
+    }
+
     private async processItem(userId: string, item: any) {
         if (item.is_deleted) {
             await prisma.task.updateMany({
@@ -69,36 +112,21 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
             return;
         }
 
-        // Conflict Resolution / Upsert
-        // We trust Todoist timestamp vs Local timestamp?
-        // Simple strategy: Always update local content if it matches externalId
-
         const existing = await prisma.task.findUnique({
             where: { userId_externalId: { userId, externalId: item.id } }
         });
 
         if (existing) {
-            // Update
             await prisma.task.update({
                 where: { id: existing.id },
                 data: {
                     content: item.content,
                     isCompleted: item.checked === 1,
                     externalUpdatedAt: new Date(),
-                    // Avoid infinite loop: don't update 'updatedAt' such that it triggers Push?
-                    // Ideally, we disable the Prisma middleware or flag this update as 'FROM_SYNC'
                 }
             });
         } else {
-            // Create (or Link if similar exists?)
-            // For safety, assume new.
-
-            // Check for race condition: Created locally recently with same content?
-            // Skipped for MVP.
-
-            // We need a Project ID. If item.project_id is set, we need to find/create local project.
-            // Simplified: Mapping to a "Inbox" or default project if not found.
-            const project = await prisma.project.findFirst({ where: { userId } }); // Hack: Pick any project
+            const project = await prisma.project.findFirst({ where: { userId } });
             if (!project) return;
 
             await prisma.task.create({

@@ -5,9 +5,10 @@
   "engines": {
     "node": ">=18"
   },
-  "packageManager": "pnpm@9.0.0",
+  "packageManager": "npm@11.1.0",
   "workspaces": [
-    "apps/*",
+    "apps/api-service",
+    "apps/sync-worker",
     "packages/*"
   ],
   "scripts": {
@@ -18,9 +19,9 @@
     "format": "prettier --write \"**/*.{ts,tsx,md}\""
   },
   "devDependencies": {
-    "turbo": "^2.0.0",
-    "typescript": "^5.0.0",
+    "eslint": "^9.39.2",
     "prettier": "^3.0.0",
-    "eslint": "^8.0.0"
+    "turbo": "^2.0.0",
+    "typescript": "^5.0.0"
   }
 }

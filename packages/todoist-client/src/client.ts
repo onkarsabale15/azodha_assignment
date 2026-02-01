@@ -44,9 +44,13 @@ export class TodoistClient {
         }
 
         try {
+            console.log(`[TodoistClient] Sending ${commands.length} commands to Todoist:`, JSON.stringify(commands, null, 2));
+
             const response = await this.client.post<TodoistSyncResponse>(this.SYNC_URL, {
                 commands: JSON.stringify(commands)
             });
+
+            console.log(`[TodoistClient] Commit Success. Status: ${response.status}`, JSON.stringify(response.data, null, 2));
             return response.data;
         } catch (error: any) {
             if (axios.isAxiosError(error)) {

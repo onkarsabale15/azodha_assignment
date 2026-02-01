@@ -15,6 +15,8 @@ export class RabbitMQConnection {
         return RabbitMQConnection.instance;
     }
 
+    private onCloseCallback: (() => void) | null = null;
+
     async connect(url: string): Promise<void> {
         if (this.connected && this.connection) return;
 
@@ -22,7 +24,6 @@ export class RabbitMQConnection {
             amqp.connect(url, (err, conn) => {
                 if (err) {
                     console.error('[RabbitMQ] Connection failed', err);
-                    setTimeout(() => this.connect(url), 5000);
                     return reject(err);
                 }
 
@@ -31,6 +32,7 @@ export class RabbitMQConnection {
                 conn.createChannel((err2, ch) => {
                     if (err2) {
                         console.error('[RabbitMQ] Channel creation failed', err2);
+                        conn.close();
                         return reject(err2);
                     }
 
@@ -39,22 +41,27 @@ export class RabbitMQConnection {
                     console.log('[RabbitMQ] Connected successfully.');
 
                     conn.on('close', () => {
-                        console.error('[RabbitMQ] Connection closed. Reconnecting...');
+                        console.error('[RabbitMQ] Connection closed.');
                         this.connected = false;
                         this.connection = null;
                         this.channel = null;
-                        setTimeout(() => this.connect(url), 5000);
+                        if (this.onCloseCallback) {
+                            this.onCloseCallback();
+                        }
                     });
 
                     conn.on('error', (err3: Error) => {
                         console.error('[RabbitMQ] Connection error', err3);
-                        this.connected = false;
                     });
 
                     resolve();
                 });
             });
         });
+    }
+
+    public onConnectionClose(callback: () => void) {
+        this.onCloseCallback = callback;
     }
 
     getChannel(): amqp.Channel {

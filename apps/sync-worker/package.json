@@ -7,14 +7,16 @@
         "start": "node dist/index.js"
     },
     "dependencies": {
-        "@packages/database": "workspace:*",
-        "@packages/messaging": "workspace:*",
-        "@packages/todoist-client": "workspace:*",
-        "axios": "^1.6.0"
+        "@packages/database": "*",
+        "@packages/messaging": "*",
+        "@packages/observability": "*",
+        "@packages/todoist-client": "*",
+        "axios": "^1.6.0",
+        "dotenv": "^17.2.3"
     },
     "devDependencies": {
-        "@types/node": "^20.0.0",
         "@types/amqplib": "^0.10.1",
+        "@types/node": "^20.0.0",
         "ts-node-dev": "^2.0.0",
         "typescript": "^5.0.0"
     }
