@@ -4,6 +4,14 @@ services:
   # ==========================================
   # Core Infrastructure
   # ==========================================
+  redis:
+    image: redis:7-alpine
+    container_name: task_manager_redis
+    restart: always
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
   postgres:
     image: postgres:16-alpine
     container_name: task_manager_db
@@ -33,3 +41,4 @@ services:
 volumes:
   postgres_data:
   rabbitmq_data:
+  redis_data:

@@ -2,6 +2,7 @@ import { Consumer } from '@packages/messaging';
 import { prisma, Task } from '@packages/database';
 import { TodoistClient, SyncCommand } from '@packages/todoist-client';
 import * as amqp from 'amqplib/callback_api';
+import crypto from 'crypto';
 
 export class PushSyncConsumer extends Consumer<Task> {
     protected queue = 'q.sync.push';
@@ -25,6 +26,15 @@ export class PushSyncConsumer extends Consumer<Task> {
         const client = new TodoistClient(integration.accessToken);
 
         try {
+            const task = await prisma.task.findUnique({
+                where: { id: data.id },
+                include: { project: true }
+            });
+
+            if (!task) return;
+
+            const externalProjectId = task.project?.externalId;
+
             if (!data.externalId) {
                 const tempId = data.id;
                 const command: SyncCommand = {
@@ -34,6 +44,7 @@ export class PushSyncConsumer extends Consumer<Task> {
                     args: {
                         content: data.content,
                         description: data.description || '',
+                        project_id: externalProjectId || undefined
                     }
                 };
 
@@ -59,7 +70,8 @@ export class PushSyncConsumer extends Consumer<Task> {
                         id: data.externalId,
                         content: data.content,
                         description: data.description || '',
-                        checked: data.isCompleted ? 1 : 0
+                        checked: data.isCompleted ? 1 : 0,
+                        project_id: externalProjectId || undefined
                     }
                 };
 

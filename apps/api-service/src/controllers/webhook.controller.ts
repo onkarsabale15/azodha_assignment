@@ -47,10 +47,10 @@ export class WebhookController {
             res.status(200).send('ok');
 
             await this.getPublisher().publish({
-                event: `todoist.${event_name}`,
-                userId: integration.userId,
-                externalUserId: user_id,
-                data: event_data,
+                user_id: user_id,
+                event_name: event_name,
+                event_data: event_data,
+                internal_user_id: integration.userId,
                 timestamp: new Date()
             }, 'todoist.webhook');
 

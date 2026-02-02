@@ -16,12 +16,12 @@ export class AuthController {
     private readonly CLIENT_SECRET = process.env.TODOIST_CLIENT_SECRET!;
     private readonly REDIRECT_URI = process.env.TODOIST_REDIRECT_URI || 'http://localhost:3001/auth/callback';
 
-    authorize = (req: AuthRequest, res: Response) => {
+    authorize = async (req: AuthRequest, res: Response) => {
         if (!req.user) {
             res.status(401).json({ error: 'Not authenticated' });
             return;
         }
-        const state = OAuthStateManager.createState(req.user.id);
+        const state = await OAuthStateManager.createState(req.user.id);
         const scope = 'data:read_write';
         const url = `https://todoist.com/oauth/authorize?client_id=${this.CLIENT_ID}&scope=${scope}&state=${state}&redirect_uri=${this.REDIRECT_URI}`;
 
@@ -36,7 +36,7 @@ export class AuthController {
             return;
         }
 
-        const userId = OAuthStateManager.validateState(state as string);
+        const userId = await OAuthStateManager.validateState(state as string);
         if (!userId) {
             res.status(400).json({ error: 'Invalid or expired state' });
             return;
@@ -105,7 +105,8 @@ export class AuthController {
             channel.publish('webhook.events', 'todoist.webhook', Buffer.from(JSON.stringify({
                 user_id: externalUserId,
                 event_name: 'initial_sync',
-                event_data: {}
+                event_data: {},
+                internal_user_id: userId
             })));
             console.log(`[Auth] Triggered initial PULL sync for user ${userId} (ext: ${externalUserId})`);
 
