@@ -26,7 +26,7 @@ const getController = () => {
  *       500:
  *         description: Server error
  */
-router.post('/trigger', authMiddleware, (req, res) => getController().trigger(req, res));
+router.post('/trigger', authMiddleware, (req, res, next) => getController().trigger(req, res, next));
 
 /**
  * @swagger
@@ -42,6 +42,6 @@ router.post('/trigger', authMiddleware, (req, res) => getController().trigger(re
  *       500:
  *         description: Server error
  */
-router.get('/status', authMiddleware, (req, res) => getController().status(req, res));
+router.get('/status', authMiddleware, (req, res, next) => getController().status(req, res, next));
 
 export const syncRouter: Router = router;

@@ -1,8 +1,10 @@
 import { Consumer } from '@packages/messaging';
 import { prisma, Project } from '@packages/database';
-import { TodoistClient, SyncCommand } from '@packages/todoist-client';
+import { TodoistClient } from '@packages/todoist-client';
 import * as amqp from 'amqplib/callback_api';
-import * as crypto from 'crypto';
+import { createLogger } from '@packages/logger';
+
+const logger = createLogger('sync-worker:project-push');
 
 export class ProjectPushConsumer extends Consumer<Project> {
     protected queue = 'q.sync.project.push';
@@ -12,14 +14,14 @@ export class ProjectPushConsumer extends Consumer<Project> {
 
     async onMessage(message: any, msg: amqp.Message): Promise<void> {
         const data = message.data || message;
-        console.log(`[ProjectPush] Received project event for Project ID: ${data.id}. Name: "${data.name}"`);
+        logger.info(`[ProjectPush] Received project event for Project ID: ${data.id}. Name: "${data.name}"`);
 
         const integration = await prisma.integration.findFirst({
             where: { userId: data.userId, status: 'ACTIVE' }
         });
 
         if (!integration || !integration.accessToken) {
-            console.log(`[ProjectPush] No active integration for user ${data.userId}. Skipping.`);
+            logger.info(`[ProjectPush] No active integration for user ${data.userId}. Skipping.`);
             return;
         }
 
@@ -27,45 +29,29 @@ export class ProjectPushConsumer extends Consumer<Project> {
 
         try {
             if (!data.externalId) {
-                const tempId = data.id;
-                const command: SyncCommand = {
-                    type: 'project_add',
-                    temp_id: tempId,
-                    uuid: crypto.randomUUID(),
-                    args: {
-                        name: data.name
+                // Create new project in Todoist using REST API v2
+                const todoistProject = await client.createProject({
+                    name: data.name
+                });
+
+                await prisma.project.update({
+                    where: { id: data.id },
+                    data: {
+                        externalId: todoistProject.id,
+                        isDeleted: false
                     }
-                };
-
-                const res = await client.commit([command]);
-                const newItemId = res.temp_id_mapping?.[tempId];
-
-                if (newItemId) {
-                    await prisma.project.update({
-                        where: { id: data.id },
-                        data: {
-                            externalId: newItemId,
-                            isDeleted: false
-                        }
-                    });
-                    console.log(`[ProjectPush] Project created in Todoist. Mapped ${data.id} -> ${newItemId}`);
-                }
+                });
+                logger.info(`[ProjectPush] Project created in Todoist. Mapped ${data.id} -> ${todoistProject.id}`);
             } else {
-                const command: SyncCommand = {
-                    type: 'project_update',
-                    uuid: crypto.randomUUID(),
-                    args: {
-                        id: data.externalId,
-                        name: data.name
-                    }
-                };
-
-                await client.commit([command]);
-                console.log(`[ProjectPush] Project updated in Todoist.`);
+                // Update existing project in Todoist using REST API v2
+                await client.updateProject(data.externalId, {
+                    name: data.name
+                });
+                logger.info(`[ProjectPush] Project updated in Todoist.`);
             }
 
         } catch (error) {
-            console.error(`[ProjectPush] Error syncing to Todoist:`, error);
+            logger.error(error as Error, `[ProjectPush] Error syncing to Todoist`);
         }
     }
 }

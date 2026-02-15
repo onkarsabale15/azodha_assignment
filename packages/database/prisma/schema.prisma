@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  previewFeatures = ["tracing"]
 }
 
 datasource db {
@@ -57,6 +58,12 @@ model Task {
   description String?
   isCompleted Boolean  @default(false)
   externalId  String?  // ID in Todoist
+
+  // Due date fields
+  dueDate     DateTime?
+  dueString   String?
+  dueTimezone String?
+  isRecurring Boolean  @default(false)
   
   // Conflict Resolution Fields
   localUpdatedAt    DateTime @updatedAt

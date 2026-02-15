@@ -1,6 +1,7 @@
 import { Consumer } from '@packages/messaging';
 import { prisma } from '@packages/database';
 import { TodoistClient } from '@packages/todoist-client';
+import { ITask, IProject } from '@packages/integration-types';
 import * as amqp from 'amqplib/callback_api';
 
 interface WebhookPayload {
@@ -10,6 +11,10 @@ interface WebhookPayload {
     internal_user_id?: string;
 }
 
+import { createLogger } from '@packages/logger';
+
+const logger = createLogger('sync-worker:pull');
+
 export class PullSyncConsumer extends Consumer<WebhookPayload> {
     protected queue = 'q.webhook.todoist';
     protected exchange = 'webhook.events';
@@ -17,7 +22,7 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
     protected exchangeType: 'topic' | 'direct' | 'fanout' = 'direct';
 
     async onMessage(data: WebhookPayload, msg: amqp.Message): Promise<void> {
-        console.log(`[PullSync] Webhook received: ${data.event_name} for Todoist User ${data.user_id}`);
+        logger.info(`[PullSync] Webhook received: ${data.event_name} for Todoist User ${data.user_id}`);
 
         let integration;
 
@@ -32,45 +37,58 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
         }
 
         if (!integration) {
-            console.warn(`[PullSync] Unknown Todoist User ID ${data.user_id}`);
+            logger.warn(`[PullSync] Unknown Todoist User ID ${data.user_id}`);
             return;
         }
 
         const client = new TodoistClient(integration.accessToken);
-        const syncToken = integration.syncToken || '*';
 
         try {
-            console.log(`[PullSync] Fetching changes since token: ${syncToken}`);
-            const syncRes = await client.sync(syncToken, ['items', 'projects']);
+            logger.info(`[PullSync] Fetching projects and tasks from Todoist REST API v2`);
 
-            if (syncRes.projects) {
-                for (const project of syncRes.projects) {
+            // Fetch all projects
+            const projects = await client.getProjects();
+            logger.info(`[PullSync] Fetched ${projects?.length || 0} projects`);
+
+            // Fetch all tasks
+            const tasks = await client.getTasks();
+            logger.info(`[PullSync] Fetched ${tasks?.length || 0} tasks`);
+
+            // Process projects
+            if (Array.isArray(projects)) {
+                for (const project of projects) {
                     await this.processProject(integration.userId, project);
                 }
+            } else {
+                logger.warn('[PullSync] Projects response is not an array: ' + JSON.stringify(projects));
             }
 
-            if (syncRes.items) {
-                for (const item of syncRes.items) {
-                    await this.processItem(integration.userId, item);
+            // Process tasks
+            if (Array.isArray(tasks)) {
+                for (const task of tasks) {
+                    await this.processTask(integration.userId, task);
                 }
+            } else {
+                logger.warn('[PullSync] Tasks response is not an array: ' + JSON.stringify(tasks));
             }
 
+            // Update last sync time (no sync token needed for REST API)
             await prisma.integration.update({
                 where: { id: integration.id },
                 data: {
-                    syncToken: syncRes.sync_token,
                     lastSyncAt: new Date()
                 }
             });
-            console.log(`[PullSync] Sync complete. New Token: ${syncRes.sync_token}`);
+            logger.info(`[PullSync] Sync complete`);
 
         } catch (error) {
-            console.error('[PullSync] Failed to sync', error);
+            logger.error(error as Error, '[PullSync] Failed to sync');
         }
     }
 
-    private async processProject(userId: string, project: any) {
-        const isDeleted = project.is_deleted || project.is_archived;
+    private async processProject(userId: string, project: IProject) {
+        // Use standard isDeleted/isArchived from adapter
+        const isDeleted = project.isDeleted || project.isArchived || false;
 
         if (isDeleted) {
             await prisma.project.updateMany({
@@ -80,9 +98,29 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
             return;
         }
 
-        const existing = await prisma.project.findFirst({
+        let existing = await prisma.project.findFirst({
             where: { externalId: project.id, userId }
         });
+
+        // If not found by external ID, try to find local project by name (soft linking)
+        if (!existing) {
+            existing = await prisma.project.findFirst({
+                where: {
+                    userId,
+                    name: project.name,
+                    externalId: null,
+                    isDeleted: false
+                }
+            });
+
+            if (existing) {
+                logger.info(`[PullSync] Linked local project "${project.name}" (${existing.id}) to Todoist project ${project.id}`);
+                await prisma.project.update({
+                    where: { id: existing.id },
+                    data: { externalId: project.id }
+                });
+            }
+        }
 
         if (existing) {
             await prisma.project.update({
@@ -104,41 +142,50 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
         }
     }
 
-    private async processItem(userId: string, item: any) {
-        if (item.is_deleted) {
-            await prisma.task.updateMany({
-                where: { externalId: item.id, userId },
-                data: { isDeleted: true }
-            });
-            return;
-        }
-
-
+    private async processTask(userId: string, task: ITask) {
         let projectId = undefined;
-        if (item.project_id) {
+        if (task.projectId) {
             const proj = await prisma.project.findFirst({
-                where: { externalId: item.project_id, userId }
+                where: { externalId: task.projectId, userId }
             });
             projectId = proj?.id;
         }
 
+        // Ensure ID is a string to match DB persistence
+        const taskId = String(task.id);
+
+        // Use the isCompleted field directly from the adapter
+        const isCompleted = task.isCompleted;
+
         const existing = await prisma.task.findUnique({
-            where: { userId_externalId: { userId, externalId: item.id } }
+            where: { userId_externalId: { userId, externalId: taskId } }
         });
 
         if (existing) {
-            console.log(`[PullSync] processing item ${item.id}: checked=${item.checked} (type: ${typeof item.checked}), content="${item.content}"`);
+            logger.info(`[PullSync] processing task ${taskId}: completed=${isCompleted}, content="${task.content}"`);
 
-            await prisma.task.update({
-                where: { id: existing.id },
-                data: {
-                    content: item.content,
-                    description: item.description,
-                    isCompleted: item.checked === 1 || item.checked === true,
-                    externalUpdatedAt: new Date(),
-                    ...(projectId ? { projectId } : {})
-                }
-            });
+            // Conflict resolution: only update if external data is newer than local changes
+            // or if there are no local changes yet (lastSyncedAt is null)
+            const shouldUpdate = !existing.lastSyncedAt ||
+                !existing.localUpdatedAt ||
+                existing.localUpdatedAt <= (existing.lastSyncedAt || new Date(0));
+
+            if (shouldUpdate) {
+                await prisma.task.update({
+                    where: { id: existing.id },
+                    data: {
+                        content: task.content,
+                        description: task.description || '',
+                        isCompleted: isCompleted,
+                        externalUpdatedAt: new Date(),
+                        lastSyncedAt: new Date(),
+                        ...(projectId ? { projectId } : {})
+                    }
+                });
+                logger.info(`[PullSync] Updated task ${taskId} from Todoist`);
+            } else {
+                logger.info(`[PullSync] Skipping task ${taskId} - local changes are newer`);
+            }
         } else {
             if (!projectId) {
                 const defaultProject = await prisma.project.findFirst({ where: { userId } });
@@ -151,15 +198,16 @@ export class PullSyncConsumer extends Consumer<WebhookPayload> {
                 data: {
                     userId,
                     projectId,
-                    externalId: item.id,
-                    content: item.content,
-                    isCompleted: item.checked === 1 || item.checked === true,
-                    description: item.description,
+                    externalId: taskId,
+                    content: task.content,
+                    isCompleted: isCompleted,
+                    description: task.description || '',
                     localUpdatedAt: new Date(),
                     externalUpdatedAt: new Date(),
                     lastSyncedAt: new Date()
                 }
             });
+
         }
     }
 }

@@ -1,8 +1,11 @@
 import { prisma } from './src/index';
 import bcrypt from 'bcryptjs';
+import { createLogger } from '@packages/logger';
+
+const logger = createLogger('database:seed');
 
 async function seed() {
-    console.log('Seeding database...');
+    logger.info('Seeding database...');
 
     const hashedPassword = await bcrypt.hash('password123', 10);
 
@@ -16,7 +19,7 @@ async function seed() {
             name: 'Test User',
         },
     });
-    console.log('Created user:', user.email);
+    logger.info(`Created user: ${user.email}`);
 
     const project = await prisma.project.upsert({
         where: { id: 'test-project-123' },
@@ -27,14 +30,14 @@ async function seed() {
             name: 'Test Project',
         },
     });
-    console.log('Created project:', project.name);
+    logger.info(`Created project: ${project.name}`);
 
-    console.log('Seed completed successfully!');
+    logger.info('Seed completed successfully!');
 }
 
 seed()
     .catch((e) => {
-        console.error('Seed failed:', e);
+        logger.error(e, 'Seed failed');
         process.exit(1);
     })
     .finally(async () => {

@@ -1,5 +1,6 @@
-import { initTracer, createLogger } from '@packages/observability';
-initTracer('sync-worker');
+import { initNodeInstrumentation } from '@packages/tracer/dist/node';
+initNodeInstrumentation('sync-worker');
+import { createLogger } from '@packages/logger';
 const logger = createLogger('sync-worker');
 
 import 'dotenv/config';
@@ -13,7 +14,7 @@ const start = async () => {
         const conn = RabbitMQConnection.getInstance();
         await conn.connect(process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672');
         conn.onConnectionClose(() => {
-            console.error('[SyncWorker] RabbitMQ connection lost. Exiting...');
+            logger.error(new Error('RabbitMQ connection lost'), '[SyncWorker] RabbitMQ connection lost. Exiting...');
             process.exit(1);
         });
         const channel = conn.getChannel();

@@ -80,7 +80,7 @@ const getController = () => {
  *       500:
  *         description: Some server error
  */
-router.post('/', authMiddleware, (req, res) => getController().create(req, res));
+router.post('/', authMiddleware, (req, res, next) => getController().create(req, res, next));
 
 /**
  * @swagger
@@ -100,7 +100,7 @@ router.post('/', authMiddleware, (req, res) => getController().create(req, res))
  *               items:
  *                 $ref: '#/components/schemas/Task'
  */
-router.get('/', authMiddleware, (req, res) => getController().list(req, res));
+router.get('/', authMiddleware, (req, res, next) => getController().list(req, res, next));
 
 /**
  * @swagger
@@ -125,7 +125,7 @@ router.get('/', authMiddleware, (req, res) => getController().list(req, res));
  *       500:
  *         description: Server error
  */
-router.get('/:id', authMiddleware, (req, res) => getController().getById(req, res));
+router.get('/:id', authMiddleware, (req, res, next) => getController().getById(req, res, next));
 
 /**
  * @swagger
@@ -160,7 +160,7 @@ router.get('/:id', authMiddleware, (req, res) => getController().getById(req, re
  *       500:
  *         description: Some server error
  */
-router.patch('/:id', authMiddleware, (req, res) => getController().update(req, res));
+router.patch('/:id', authMiddleware, (req, res, next) => getController().update(req, res, next));
 
 /**
  * @swagger
@@ -185,6 +185,6 @@ router.patch('/:id', authMiddleware, (req, res) => getController().update(req, r
  *       500:
  *         description: Some server error
  */
-router.delete('/:id', authMiddleware, (req, res) => getController().delete(req, res));
+router.delete('/:id', authMiddleware, (req, res, next) => getController().delete(req, res, next));
 
 export const taskRouter: Router = router;

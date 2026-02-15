@@ -1,5 +1,8 @@
 import * as amqp from 'amqplib/callback_api';
 import { RabbitMQConnection } from './connection';
+import { createLogger } from '@packages/logger';
+
+const logger = createLogger('messaging:publisher');
 
 export abstract class Publisher<T> {
     protected abstract exchange: string;
@@ -11,7 +14,6 @@ export abstract class Publisher<T> {
     constructor(channel: amqp.Channel) {
         this.channel = channel;
     }
-
     async publish(data: T, routingKey?: string): Promise<void> {
         return new Promise((resolve, reject) => {
             this.channel.assertExchange(this.exchange, this.type, { durable: true }, (err) => {
@@ -27,10 +29,10 @@ export abstract class Publisher<T> {
                 );
 
                 if (!sent) {
-                    console.warn(`[Publisher] Message not sent (buffer full)`);
+                    logger.warn(`[Publisher] Message not sent (buffer full)`);
                 }
 
-                console.log(`[Publisher] Event published to exchange '${this.exchange}' with key '${rKey}'`);
+                logger.info(`[Publisher] Event published to exchange '${this.exchange}' with key '${rKey}'`);
                 resolve();
             });
         });

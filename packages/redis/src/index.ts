@@ -1,5 +1,8 @@
 import Redis from 'ioredis';
 import 'dotenv/config';
+import { createLogger } from '@packages/logger';
+
+const logger = createLogger('redis');
 
 // Singleton Redis Client
 let redis: Redis | null = null;
@@ -10,11 +13,11 @@ export const getRedisClient = (): Redis => {
         redis = new Redis(url);
 
         redis.on('error', (err) => {
-            console.error('[Redis] Error:', err);
+            logger.error(err, '[Redis] Error');
         });
 
         redis.on('connect', () => {
-            console.log('[Redis] Connected');
+            logger.info('[Redis] Connected');
         });
     }
     return redis;

@@ -1,4 +1,7 @@
 import * as amqp from 'amqplib/callback_api';
+import { createLogger } from '@packages/logger';
+
+const logger = createLogger('messaging:connection');
 
 export class RabbitMQConnection {
     private static instance: RabbitMQConnection;
@@ -16,14 +19,13 @@ export class RabbitMQConnection {
     }
 
     private onCloseCallback: (() => void) | null = null;
-
     async connect(url: string): Promise<void> {
         if (this.connected && this.connection) return;
 
         return new Promise((resolve, reject) => {
             amqp.connect(url, (err, conn) => {
                 if (err) {
-                    console.error('[RabbitMQ] Connection failed', err);
+                    logger.error(err, '[RabbitMQ] Connection failed');
                     return reject(err);
                 }
 
@@ -31,17 +33,17 @@ export class RabbitMQConnection {
 
                 conn.createChannel((err2, ch) => {
                     if (err2) {
-                        console.error('[RabbitMQ] Channel creation failed', err2);
+                        logger.error(err2, '[RabbitMQ] Channel creation failed');
                         conn.close();
                         return reject(err2);
                     }
 
                     this.channel = ch;
                     this.connected = true;
-                    console.log('[RabbitMQ] Connected successfully.');
+                    logger.info('[RabbitMQ] Connected successfully.');
 
                     conn.on('close', () => {
-                        console.error('[RabbitMQ] Connection closed.');
+                        logger.error(new Error('Connection closed'), '[RabbitMQ] Connection closed.');
                         this.connected = false;
                         this.connection = null;
                         this.channel = null;
@@ -51,7 +53,7 @@ export class RabbitMQConnection {
                     });
 
                     conn.on('error', (err3: Error) => {
-                        console.error('[RabbitMQ] Connection error', err3);
+                        logger.error(err3, '[RabbitMQ] Connection error');
                     });
 
                     resolve();
@@ -59,6 +61,7 @@ export class RabbitMQConnection {
             });
         });
     }
+
 
     public onConnectionClose(callback: () => void) {
         this.onCloseCallback = callback;

@@ -1,9 +1,12 @@
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import axios from 'axios';
 import { prisma } from '@packages/database';
 import { RabbitMQConnection, Publisher } from '@packages/messaging';
 import { AuthRequest } from '../middleware/auth.middleware';
 import { OAuthStateManager } from '../utils/oauth-state';
+import { AuthorizeResponse } from '@packages/common';
+import { UnauthorizedError, ValidationError, IntegrationError } from '../errors/app-error';
+import { setSuccessMessage } from '../middleware/response.middleware';
 
 class AuthPublisher extends Publisher<any> {
     protected exchange = 'domain.events';
@@ -16,33 +19,37 @@ export class AuthController {
     private readonly CLIENT_SECRET = process.env.TODOIST_CLIENT_SECRET!;
     private readonly REDIRECT_URI = process.env.TODOIST_REDIRECT_URI || 'http://localhost:3001/auth/callback';
 
-    authorize = async (req: AuthRequest, res: Response) => {
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-        const state = await OAuthStateManager.createState(req.user.id);
-        const scope = 'data:read_write';
-        const url = `https://todoist.com/oauth/authorize?client_id=${this.CLIENT_ID}&scope=${scope}&state=${state}&redirect_uri=${this.REDIRECT_URI}`;
+    authorize = async (req: AuthRequest, res: Response, next: NextFunction) => {
+        try {
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
 
-        res.json({ url });
+            const state = await OAuthStateManager.createState(req.user.id);
+            const scope = 'data:read_write';
+            const url = `https://todoist.com/oauth/authorize?client_id=${this.CLIENT_ID}&scope=${scope}&state=${state}&redirect_uri=${encodeURIComponent(this.REDIRECT_URI)}`;
+            console.log({url});
+
+            // Redirect user to Todoist OAuth page
+            res.redirect(url);
+        } catch (error) {
+            next(error);
+        }
     }
 
-    callback = async (req: Request, res: Response) => {
-        const { code, state } = req.query;
-
-        if (!code || !state) {
-            res.status(400).json({ error: 'Missing code or state' });
-            return;
-        }
-
-        const userId = await OAuthStateManager.validateState(state as string);
-        if (!userId) {
-            res.status(400).json({ error: 'Invalid or expired state' });
-            return;
-        }
-
+    callback = async (req: Request, res: Response, next: NextFunction) => {
         try {
+            const { code, state } = req.query;
+
+            if (!code || !state) {
+                throw new ValidationError('Missing code or state');
+            }
+
+            const userId = await OAuthStateManager.validateState(state as string);
+            if (!userId) {
+                throw new ValidationError('Invalid or expired state');
+            }
+
             const tokenResponse = await axios.post('https://api.todoist.com/oauth/access_token', {
                 client_id: this.CLIENT_ID,
                 client_secret: this.CLIENT_SECRET,
@@ -51,12 +58,9 @@ export class AuthController {
             });
 
             const accessToken = tokenResponse.data.access_token;
+            console.log({accessToken});
 
-            const syncResponse = await axios.post('https://api.todoist.com/sync/v9/sync',
-                new URLSearchParams({
-                    sync_token: '*',
-                    resource_types: '["user"]'
-                }),
+            const syncResponse = await axios.get('https://api.todoist.com/api/v1/user',
                 {
                     headers: {
                         'Authorization': `Bearer ${accessToken}`,
@@ -64,8 +68,9 @@ export class AuthController {
                     }
                 }
             );
+            console.log({syncResponse});
 
-            const todoistUserId = syncResponse.data.user.id;
+            const todoistUserId = syncResponse.data.id;
 
             await prisma.integration.upsert({
                 where: {
@@ -89,12 +94,15 @@ export class AuthController {
                 }
             });
 
-            this.triggerInitialSync(userId, todoistUserId.toString());
+            await this.triggerInitialSync(userId, todoistUserId.toString());
 
+            // For OAuth callback, send HTML response with redirect
+            res.status(302);
+            res.setHeader('Location', process.env.FRONTEND_URL || 'http://localhost:3000');
+            setSuccessMessage(res, 'Integration successful');
             res.send('Integration successful! You can close this window. Your local tasks are being synced.');
         } catch (error) {
-            console.error('OAuth callback error:', error);
-            res.status(500).json({ error: 'OAuth failed' });
+            next(error);
         }
     }
 
@@ -139,13 +147,12 @@ export class AuthController {
         }
     }
 
-    revoke = async (req: AuthRequest, res: Response) => {
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
+    revoke = async (req: AuthRequest, res: Response, next: NextFunction) => {
         try {
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
+
             await prisma.integration.updateMany({
                 where: {
                     userId: req.user.id,
@@ -157,10 +164,10 @@ export class AuthController {
                 }
             });
 
+            setSuccessMessage(res, 'Integration revoked successfully');
             res.status(204).send();
         } catch (error) {
-            console.error(error);
-            res.status(500).json({ error: 'Failed to revoke integration' });
+            next(error);
         }
     }
 }

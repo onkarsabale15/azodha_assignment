@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { AuthController } from '../controllers/auth.controller';
-import { authMiddleware } from '../middleware/auth.middleware';
+import { authMiddleware, authMiddlewareFlexible } from '../middleware/auth.middleware';
 
 const router: Router = Router();
 const controller = new AuthController();
@@ -11,13 +11,18 @@ const controller = new AuthController();
  *   get:
  *     summary: Initiate Todoist OAuth flow
  *     tags: [Auth]
- *     security:
- *       - bearerAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: token
+ *         schema:
+ *           type: string
+ *         required: true
+ *         description: JWT token for authentication
  *     responses:
  *       302:
  *         description: Redirects to Todoist authorization page
  */
-router.get('/authorize', authMiddleware, controller.authorize);
+router.get('/authorize', authMiddlewareFlexible, controller.authorize);
 
 /**
  * @swagger

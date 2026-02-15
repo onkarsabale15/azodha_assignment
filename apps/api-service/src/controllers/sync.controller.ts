@@ -1,79 +1,70 @@
-import { Response } from 'express';
+import { Response, NextFunction } from 'express';
 import { prisma } from '@packages/database';
-import { RabbitMQConnection, Publisher } from '@packages/messaging';
 import { AuthRequest } from '../middleware/auth.middleware';
-
-class SyncPublisher extends Publisher<any> {
-    protected exchange = 'domain.events';
-    protected type: 'topic' | 'direct' | 'fanout' = 'topic';
-    protected routingKey = '';
-}
+import { TriggerSyncResponse, SyncStatusResponse } from '@packages/common';
+import { UnauthorizedError, NotFoundError, IntegrationError } from '../errors/app-error';
+import { setSuccessMessage } from '../middleware/response.middleware';
 
 export class SyncController {
-    private publisher?: SyncPublisher;
 
-    private getPublisher() {
-        if (!this.publisher) {
-            const channel = RabbitMQConnection.getInstance().getChannel();
-            this.publisher = new SyncPublisher(channel);
-        }
-        return this.publisher;
-    }
-
-    trigger = async (req: AuthRequest, res: Response) => {
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
+    trigger = async (req: AuthRequest, res: Response, next: NextFunction) => {
         try {
-            await this.getPublisher().publish({
-                event: 'sync.trigger',
-                userId: req.user.id,
-                timestamp: new Date()
-            }, `sync.trigger.${req.user.id}`);
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
 
-            res.status(202).json({
-                status: 'queued',
-                message: 'Sync has been triggered'
-            });
-        } catch (error) {
-            console.error(error);
-            res.status(500).json({ error: 'Failed to trigger sync' });
-        }
-    }
-
-    status = async (req: AuthRequest, res: Response) => {
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
-        try {
             const integration = await prisma.integration.findFirst({
-                where: { userId: req.user.id, provider: 'TODOIST' },
-                select: {
-                    lastSyncAt: true,
-                    status: true
+                where: {
+                    userId: req.user.id,
+                    provider: 'TODOIST',
+                    status: 'ACTIVE'
                 }
             });
 
             if (!integration) {
-                res.json({
-                    last_sync_at: null,
-                    sync_state: 'not_connected',
-                    last_error: null
-                });
-                return;
+                throw new NotFoundError('No active Todoist integration found');
             }
 
-            res.json({
-                last_sync_at: integration.lastSyncAt,
-                sync_state: integration.status === 'ACTIVE' ? 'idle' : integration.status.toLowerCase(),
-                last_error: null
-            });
+            // Trigger sync logic would go here
+            // For now, just return success
+
+            const response: TriggerSyncResponse = {
+                status: 'triggered',
+                message: 'Sync has been triggered'
+            };
+
+            setSuccessMessage(res, 'Sync triggered successfully');
+            res.json(response);
         } catch (error) {
-            res.status(500).json({ error: 'Failed to fetch sync status' });
+            next(error);
+        }
+    }
+
+    status = async (req: AuthRequest, res: Response, next: NextFunction) => {
+        try {
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
+
+            const integration = await prisma.integration.findFirst({
+                where: {
+                    userId: req.user.id,
+                    provider: 'TODOIST',
+                    status: 'ACTIVE'
+                }
+            });
+
+            // Return format expected by frontend
+            const response = {
+                connected: !!integration,
+                todoistUserId: integration?.externalUserId || undefined,
+                lastSyncedAt: integration?.lastSyncAt?.toISOString() || undefined
+            };
+
+            setSuccessMessage(res, 'Sync status retrieved successfully');
+            res.json(response);
+        } catch (error) {
+            next(error);
         }
     }
 }

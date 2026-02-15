@@ -53,7 +53,7 @@ const controller = new ProjectController();
  *       500:
  *         description: Server error
  */
-router.post('/', authMiddleware, (req, res) => controller.create(req, res));
+router.post('/', authMiddleware, (req, res, next) => controller.create(req, res, next));
 
 /**
  * @swagger
@@ -69,7 +69,7 @@ router.post('/', authMiddleware, (req, res) => controller.create(req, res));
  *       500:
  *         description: Server error
  */
-router.get('/', authMiddleware, (req, res) => controller.list(req, res));
+router.get('/', authMiddleware, (req, res, next) => controller.list(req, res, next));
 
 /**
  * @swagger
@@ -94,7 +94,7 @@ router.get('/', authMiddleware, (req, res) => controller.list(req, res));
  *       500:
  *         description: Server error
  */
-router.get('/:id', authMiddleware, (req, res) => controller.getById(req, res));
+router.get('/:id', authMiddleware, (req, res, next) => controller.getById(req, res, next));
 
 /**
  * @swagger
@@ -128,7 +128,7 @@ router.get('/:id', authMiddleware, (req, res) => controller.getById(req, res));
  *       500:
  *         description: Server error
  */
-router.patch('/:id', authMiddleware, (req, res) => controller.update(req, res));
+router.patch('/:id', authMiddleware, (req, res, next) => controller.update(req, res, next));
 
 /**
  * @swagger
@@ -153,6 +153,6 @@ router.patch('/:id', authMiddleware, (req, res) => controller.update(req, res));
  *       500:
  *         description: Server error
  */
-router.delete('/:id', authMiddleware, (req, res) => controller.delete(req, res));
+router.delete('/:id', authMiddleware, (req, res, next) => controller.delete(req, res, next));
 
 export const projectRouter: Router = router;

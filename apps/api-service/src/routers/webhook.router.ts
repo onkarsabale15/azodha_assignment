@@ -58,6 +58,6 @@ const getController = () => {
  *       500:
  *         description: Internal processing error
  */
-router.post('/todoist', (req, res) => getController().handleWebhook(req, res));
+router.post('/todoist', (req, res, next) => getController().handleWebhook(req, res, next));
 
 export const webhookRouter: Router = router;

@@ -1,0 +1,36 @@
+{
+    "name": "@packages/tracer",
+    "version": "0.0.0",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "scripts": {
+        "build": "tsc",
+        "dev": "tsc --watch"
+    },
+    "dependencies": {
+        "@opentelemetry/api": "^1.9.0",
+        "@opentelemetry/auto-instrumentations-node": "^0.43.0",
+        "@opentelemetry/context-zone": "^1.28.0",
+        "@opentelemetry/exporter-logs-otlp-grpc": "^0.56.0",
+        "@opentelemetry/exporter-metrics-otlp-grpc": "^0.56.0",
+        "@opentelemetry/exporter-trace-otlp-grpc": "^0.56.0",
+        "@opentelemetry/exporter-trace-otlp-http": "^0.56.0",
+        "@opentelemetry/instrumentation": "^0.56.0",
+        "@opentelemetry/instrumentation-fetch": "^0.56.0",
+        "@opentelemetry/instrumentation-xml-http-request": "^0.56.0",
+        "@opentelemetry/instrumentation-amqplib": "^0.37.0",
+        "@opentelemetry/instrumentation-pino": "^0.40.0",
+        "@prisma/instrumentation": "^5.10.0",
+        "@opentelemetry/resources": "^1.28.0",
+        "@opentelemetry/sdk-logs": "^0.56.0",
+        "@opentelemetry/sdk-metrics": "^1.28.0",
+        "@opentelemetry/sdk-node": "^0.56.0",
+        "@opentelemetry/sdk-trace-base": "^1.28.0",
+        "@opentelemetry/sdk-trace-web": "^1.28.0",
+        "@opentelemetry/semantic-conventions": "^1.28.0",
+        "@packages/logger": "*"
+    },
+    "devDependencies": {
+        "typescript": "^5.3.3"
+    }
+}

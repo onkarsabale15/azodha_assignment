@@ -1,128 +1,192 @@
-import { Response } from 'express';
-import { prisma } from '@packages/database';
+import { Request, Response, NextFunction } from 'express';
+import { prisma, Project } from '@packages/database';
 import { AuthRequest } from '../middleware/auth.middleware';
+import {
+    CreateProjectRequestSchema,
+    UpdateProjectRequestSchema,
+    ProjectResponse,
+    ListProjectsResponse,
+} from '@packages/common';
+import { UnauthorizedError, NotFoundError, ValidationError } from '../errors/app-error';
+import { setSuccessMessage } from '../middleware/response.middleware';
 
 export class ProjectController {
 
-    create = async (req: AuthRequest, res: Response) => {
-        const { name } = req.body;
-
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
+    create = async (req: AuthRequest, res: Response, next: NextFunction) => {
         try {
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
+
+            // Validate request body
+            const validatedData = CreateProjectRequestSchema.parse(req.body);
+
             const project = await prisma.project.create({
                 data: {
-                    name,
                     userId: req.user.id,
+                    name: validatedData.name,
                 }
             });
 
-            res.status(201).json(project);
+            const response: ProjectResponse = {
+                id: project.id,
+                name: project.name,
+                externalId: project.externalId,
+                isDeleted: project.isDeleted,
+                updatedAt: project.updatedAt.toISOString(),
+            };
+
+            setSuccessMessage(res, 'Project created successfully');
+            res.status(201).json(response);
         } catch (error) {
-            console.error(error);
-            res.status(500).json({ error: 'Failed to create project' });
+            next(error);
         }
     }
 
-    list = async (req: AuthRequest, res: Response) => {
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
+    list = async (req: AuthRequest, res: Response, next: NextFunction) => {
         try {
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
+
             const projects = await prisma.project.findMany({
-                where: { userId: req.user.id, isDeleted: false }
+                where: {
+                    userId: req.user.id,
+                    isDeleted: false
+                },
+                orderBy: {
+                    updatedAt: 'desc'
+                }
             });
-            res.json({ data: projects });
+
+            const response: ListProjectsResponse = {
+                projects: projects.map((p: Project) => ({
+                    id: p.id,
+                    name: p.name,
+                    externalId: p.externalId,
+                    isDeleted: p.isDeleted,
+                    updatedAt: p.updatedAt.toISOString(),
+                }))
+            };
+
+            setSuccessMessage(res, 'Projects retrieved successfully');
+            res.json(response);
         } catch (error) {
-            res.status(500).json({ error: 'Failed to fetch projects' });
+            next(error);
         }
     }
 
-    getById = async (req: AuthRequest, res: Response) => {
-        const { id } = req.params;
-
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
+    getById = async (req: AuthRequest, res: Response, next: NextFunction) => {
         try {
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
+
+            const { id } = req.params;
+
             const project = await prisma.project.findFirst({
-                where: { id, userId: req.user.id, isDeleted: false }
+                where: {
+                    id,
+                    userId: req.user.id,
+                    isDeleted: false
+                }
             });
 
             if (!project) {
-                res.status(404).json({ error: 'Project not found' });
-                return;
+                throw new NotFoundError('Project not found');
             }
 
-            res.json(project);
+            const response: ProjectResponse = {
+                id: project.id,
+                name: project.name,
+                externalId: project.externalId,
+                isDeleted: project.isDeleted,
+                updatedAt: project.updatedAt.toISOString(),
+            };
+
+            setSuccessMessage(res, 'Project retrieved successfully');
+            res.json(response);
         } catch (error) {
-            res.status(500).json({ error: 'Failed to fetch project' });
+            next(error);
         }
     }
 
-    update = async (req: AuthRequest, res: Response) => {
-        const { id } = req.params;
-        const { name } = req.body;
-
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
+    update = async (req: AuthRequest, res: Response, next: NextFunction) => {
         try {
-            const existingProject = await prisma.project.findFirst({
-                where: { id, userId: req.user.id }
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
+
+            const { id } = req.params;
+
+            // Validate request body
+            const validatedData = UpdateProjectRequestSchema.parse(req.body);
+
+            const existing = await prisma.project.findFirst({
+                where: {
+                    id,
+                    userId: req.user.id,
+                    isDeleted: false
+                }
             });
 
-            if (!existingProject) {
-                res.status(404).json({ error: 'Project not found' });
-                return;
+            if (!existing) {
+                throw new NotFoundError('Project not found');
             }
 
             const project = await prisma.project.update({
                 where: { id },
-                data: { name }
+                data: {
+                    name: validatedData.name,
+                }
             });
 
-            res.json(project);
+            const response: ProjectResponse = {
+                id: project.id,
+                name: project.name,
+                externalId: project.externalId,
+                isDeleted: project.isDeleted,
+                updatedAt: project.updatedAt.toISOString(),
+            };
+
+            setSuccessMessage(res, 'Project updated successfully');
+            res.json(response);
         } catch (error) {
-            res.status(500).json({ error: 'Failed to update project' });
+            next(error);
         }
     }
 
-    delete = async (req: AuthRequest, res: Response) => {
-        const { id } = req.params;
-
-        if (!req.user) {
-            res.status(401).json({ error: 'Not authenticated' });
-            return;
-        }
-
+    delete = async (req: AuthRequest, res: Response, next: NextFunction) => {
         try {
-            const existingProject = await prisma.project.findFirst({
-                where: { id, userId: req.user.id }
+            if (!req.user) {
+                throw new UnauthorizedError('Not authenticated');
+            }
+
+            const { id } = req.params;
+
+            const existing = await prisma.project.findFirst({
+                where: {
+                    id,
+                    userId: req.user.id,
+                    isDeleted: false
+                }
             });
 
-            if (!existingProject) {
-                res.status(404).json({ error: 'Project not found' });
-                return;
+            if (!existing) {
+                throw new NotFoundError('Project not found');
             }
 
             await prisma.project.update({
                 where: { id },
-                data: { isDeleted: true }
+                data: {
+                    isDeleted: true,
+                }
             });
 
+            setSuccessMessage(res, 'Project deleted successfully');
             res.status(204).send();
         } catch (error) {
-            res.status(500).json({ error: 'Failed to delete project' });
+            next(error);
         }
     }
 }

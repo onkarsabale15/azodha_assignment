@@ -9,6 +9,7 @@
     },
     "dependencies": {
         "ioredis": "^5.0.0",
+        "@packages/logger": "*",
         "dotenv": "^17.2.3"
     },
     "devDependencies": {
